@@ -7,13 +7,13 @@ public class Transaction {
     private String store;
     private LocalDate date;
     private BigDecimal amount; 
-    private String category;
+    private Category category;
     private String notes;
 
-    public Transaction(String store, LocalDate date, BigDecimal amount, String category){
+    public Transaction(String store, LocalDate date, BigDecimal amount, Category category){
         this(store, date, amount, category, "");
     }
-    public Transaction(String store, LocalDate date, BigDecimal amount, String category, String notes){
+    public Transaction(String store, LocalDate date, BigDecimal amount, Category category, String notes){
         this.store = store;
         this.date = date;
         this.amount = amount;
@@ -29,7 +29,7 @@ public class Transaction {
     public BigDecimal getAmount(){
         return this.amount;
     }
-    public String getCategory(){
+    public Category getCategory(){
         return this.category;
     }
     public String getNotes(){

@@ -6,11 +6,11 @@ import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.Month;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.ArrayList;
 
 import javafx.application.Application;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -37,7 +37,6 @@ import javafx.stage.Stage;
 public class BudgetTracker extends Application {
     private ObservableList<Transaction> transactionsList = FXCollections.observableArrayList();
     private ObservableList<Category> categoriesList = FXCollections.observableArrayList();
-    private List<String> categoryList = new ArrayList<>(List.of("Groceries", "Mortgage", "Utilities", "Dining"));
 
     private VBox createMonthlyView(Month month){
 
@@ -49,14 +48,32 @@ public class BudgetTracker extends Application {
             .map(transaction -> transaction.getAmount())
             .reduce(BigDecimal.ZERO, (currentAmount, transaction) -> currentAmount.add(transaction));
 
-        Map<String, BigDecimal> transactionMap = new HashMap<>(); 
-        for (String category: categoryList){
+        Map<Category, BigDecimal> transactionMap = new HashMap<>(); 
+        for (Category category: filterCategoriesForTransactions()){
             transactionMap.put(category, BigDecimal.ZERO);
         }
         for (Transaction transaction: monthlyTransactions){
             BigDecimal currentTotal = transactionMap.get(transaction.getCategory());
             BigDecimal updatedTotal = currentTotal.add(transaction.getAmount());
             transactionMap.replace(transaction.getCategory(), updatedTotal);
+        }
+        Map<Category, BigDecimal> parentCategoryMap = new HashMap<>();
+        for (Category each: categoriesList){
+            if (each.getParentCategory() == null){
+                parentCategoryMap.put(each, BigDecimal.ZERO);
+            }
+        }
+        for (Transaction each: monthlyTransactions){
+            Category destinationCategory;
+
+            if (each.getCategory().getParentCategory() == null){
+                destinationCategory = each.getCategory();
+            } else {
+                destinationCategory = each.getCategory().getParentCategory();
+            }
+            BigDecimal currentTotal = parentCategoryMap.get(destinationCategory);
+            BigDecimal updatedTotal = currentTotal.add(each.getAmount());
+            parentCategoryMap.replace(destinationCategory, updatedTotal);
         }
         VBox monthlyLayout = new VBox();
         HBox header = new HBox();
@@ -108,22 +125,26 @@ public class BudgetTracker extends Application {
         transactionTable.getColumns().addAll(store, date, transactionAmount, transactionCategory, transactionNote);
         
         ObservableList<PieChart.Data> chartData = FXCollections.observableArrayList();
-        for (Map.Entry<String, BigDecimal> entry: transactionMap.entrySet()){
+        for (Map.Entry<Category, BigDecimal> entry: parentCategoryMap.entrySet()){
             if (entry.getValue().compareTo(BigDecimal.ZERO) > 0){
-                chartData.add(new PieChart.Data(entry.getKey(), entry.getValue().doubleValue()));
+                String entryPercentage = String.format("%.2f%%", entry.getValue().divide(monthlySpend, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100")).doubleValue());
+                String formattedAmount = currencyFormatter.format(entry.getValue());
+                String entryCategory = entry.getKey().getCategoryName();
+                String label = entryCategory + " - " + formattedAmount + " (" + entryPercentage + ")";
+                chartData.add(new PieChart.Data(label, entry.getValue().doubleValue()));
             }
         }
         ObservableList<CategorySummary> categorySummaryData = FXCollections.observableArrayList();
-        for (String categoryName: categoryList){
-            BigDecimal categoryAmount = transactionMap.get(categoryName);
+        for (Category eachCategory: filterCategoriesForTransactions()){
+            BigDecimal categoryAmount = transactionMap.get(eachCategory);
             long categoryTransactionCount = monthlyTransactions.stream()
-                .filter(transaction -> transaction.getCategory().equals(categoryName))
+                .filter(transaction -> transaction.getCategory().equals(eachCategory))
                 .count();
             BigDecimal categoryPercentage = BigDecimal.ZERO;
             if (monthlySpend.compareTo(BigDecimal.ZERO) > 0) {
                 categoryPercentage = categoryAmount.divide(monthlySpend, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
             } 
-            categorySummaryData.add(new CategorySummary(categoryName, categoryAmount, categoryPercentage.doubleValue(), categoryTransactionCount));
+            categorySummaryData.add(new CategorySummary(eachCategory.getCategoryName(), categoryAmount, categoryPercentage.doubleValue(), categoryTransactionCount));
         }
 
         category.setCellValueFactory(cellData ->
@@ -175,7 +196,7 @@ public class BudgetTracker extends Application {
             }
         });
         transactionCategory.setCellValueFactory(cellData -> 
-            new ReadOnlyObjectWrapper<>(cellData.getValue().getCategory())
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getCategory().getCategoryName())
         );
         transactionNote.setCellValueFactory(cellData ->
             new ReadOnlyObjectWrapper<>(cellData.getValue().getNotes())
@@ -214,6 +235,20 @@ public class BudgetTracker extends Application {
 
         return childCategories;
     }
+    private List<Category> filterCategoriesForTransactions(){
+        List<Category> categoriesForTransactions = new ArrayList<>();
+
+        for (Category each: categoriesList){
+            if (each.getParentCategory() == null && filterListBasedOnParent(each).isEmpty()){
+                categoriesForTransactions.add(each);
+            }
+            if (each.getParentCategory() != null){
+                categoriesForTransactions.add(each);
+            }
+        }
+        
+        return categoriesForTransactions;
+    }
 
     @Override 
     public void start(Stage window) {
@@ -242,7 +277,7 @@ public class BudgetTracker extends Application {
         Button transactionCategoryOptions = new Button("Manage Categories");
 
         firstRowOfMonths.getChildren().addAll(januaryView, februaryView, marchView, aprilView, mayView, juneView, julyView, augustView, septemberView, octoberView, novemberView, decemberView);
-        additionalViews.getChildren().addAll(yearToDate, transactionInputs);
+        additionalViews.getChildren().addAll(yearToDate, transactionInputs, transactionCategoryOptions);
 
         firstRowOfMonths.getChildren().stream()
             .map(node -> (Button) node)
@@ -260,24 +295,29 @@ public class BudgetTracker extends Application {
         februaryView.setOnAction(event ->
             layout.setCenter(createMonthlyView(Month.FEBRUARY))
         );
-        transactionCategoryOptions.setOnAction(event ->
+        transactionInputs.setOnAction(event ->
             layout.setCenter(transactionInputView())
         );
-        transactionsList.add(new Transaction("Walmart", LocalDate.of(2026, 01, 23), new BigDecimal("450.00"),"Groceries"));
-        transactionsList.add(new Transaction("Texas Roadhouse", LocalDate.of(2026, 01, 23), new BigDecimal("300.00"), "Dining"));
-        transactionsList.add(new Transaction("NewRez", LocalDate.of(2026, 01, 05), new BigDecimal("1200.00"), "Mortgage"));
 
         Category car = new Category("Car", null);
         Category house = new Category("House", null);
         Category gas = new Category("Gas", car);
         Category maintenance = new Category("Maintenance", car);
         Category mortgage = new Category("Mortgage", house);
-        categoriesList.addAll(car, house, gas, maintenance, mortgage);
+        Category utilities = new Category("Utilities", null);
+        categoriesList.addAll(car, house, gas, maintenance, mortgage, utilities);
+
+
         for (Category each: filterListBasedOnParent(car)){
             System.out.println(each.getCategoryName());
         }
-        
-
+        for (Category each: filterCategoriesForTransactions()){
+            System.out.println(each.getCategoryName());
+        }
+        transactionsList.add(new Transaction("Shell", LocalDate.of(2026, 1, 10), new BigDecimal(150), gas));
+        transactionsList.add(new Transaction("Auto Shop", LocalDate.of(2026, 1, 12), new BigDecimal(200), maintenance));
+        transactionsList.add(new Transaction("Mortgage Company", LocalDate.of(2026, 1, 5), new BigDecimal(1200), mortgage));
+        transactionsList.add(new Transaction("National Grid", LocalDate.of(2026, 1, 5), new BigDecimal(180), utilities));
         Scene scene = new Scene(layout);
 
         window.setWidth(1400);
