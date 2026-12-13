@@ -230,6 +230,8 @@ public class BudgetTracker extends Application {
         ComboBox<Category> transactionDropDown = new ComboBox<>();
         Label transactionNote = new Label("Notes");
         TextField transactionNotes = new TextField();
+        Button submitButton = new Button("Submit");
+        Label errorLabel = new Label("");
         
         transactionDropDown.getItems().addAll(buildTransactionCategoryOptions());
         transactionDropDown.setCellFactory(param -> new ListCell<Category>() {
@@ -270,7 +272,70 @@ public class BudgetTracker extends Application {
             }
         });
 
-        inputLayout.getChildren().addAll(storeName, storeNameInput, dateOfTransaction, transactionDatePicker, transactionAmount, transactionAmountInput, transactionCategory, transactionDropDown, transactionNote, transactionNotes);
+        inputLayout.getChildren().addAll(
+            storeName, 
+            storeNameInput, 
+            dateOfTransaction, 
+            transactionDatePicker, 
+            transactionAmount, 
+            transactionAmountInput, 
+            transactionCategory, 
+            transactionDropDown, 
+            transactionNote, 
+            transactionNotes, 
+            submitButton,
+            errorLabel
+        );
+
+        submitButton.setOnAction(event -> {
+                boolean validTransaction = true;
+                if (storeNameInput.getText().isBlank()){
+                    errorLabel.setText("Please enter a store name for this transaction.");
+                    validTransaction = false;
+                }
+                else if (transactionDatePicker.getValue() == null){
+                    errorLabel.setText("Please select a date for this transaction.");
+                    validTransaction = false;
+                }
+                else if (transactionAmountInput.getText().isBlank()){
+                    errorLabel.setText("Please enter an amount for this transaction.");
+                    validTransaction = false;
+                }
+                else if (transactionDropDown.getValue() == null){
+                    errorLabel.setText("Please enter select a category for this transaction.");
+                    validTransaction = false;
+                }
+                else {
+                    try {
+                        BigDecimal transactionBigDecimal = new BigDecimal(transactionAmountInput.getText());
+                        if (transactionBigDecimal.compareTo(BigDecimal.ZERO) <= 0){
+                            errorLabel.setText("Transaction amount must be greater than zero.");
+                        }
+                    } 
+                    catch (NumberFormatException e) {
+                        errorLabel.setText("That isn't a valid number.");
+                    }
+                }
+                if (validTransaction){
+                    errorLabel.setText("");
+                    Transaction transaction = 
+                    new Transaction(
+                        storeNameInput.getText(),
+                        transactionDatePicker.getValue(), 
+                        new BigDecimal(transactionAmountInput.getText()),
+                        transactionDropDown.getValue(),
+                        transactionNotes.getText()
+                    );
+                    transactionsList.add(transaction);
+                    storeNameInput.clear();
+                    transactionDatePicker.setValue(null);
+                    transactionAmountInput.clear();
+                    transactionDropDown.setValue(null);
+                    transactionNotes.clear();
+                }
+            }
+        );
+
         return inputLayout;
     }
     private List<Category> filterListBasedOnParent(Category category){
