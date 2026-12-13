@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.stream.Collectors;
 
 import javafx.application.Application;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -30,6 +32,7 @@ import javafx.scene.control.DatePicker;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.scene.text.Text;
 import javafx.stage.Stage;
 
 
@@ -223,15 +226,22 @@ public class BudgetTracker extends Application {
         DatePicker transactionDatePicker = new DatePicker();
         Label transactionAmount = new Label("Transaction Amount");
         TextField transactionAmountInput = new TextField();
+        Label transactionCategory = new Label("Category");
+        ComboBox<Category> transactionDropDown = new ComboBox<>();
+        Label transactionNote = new Label("Notes");
+        TextField transactionNotes = new TextField();
+        
+        transactionDropDown.getItems().addAll(buildTransactionCategoryOptions());
+        System.out.println(transactionDropDown.getItems());
 
-        inputLayout.getChildren().addAll(storeName, storeNameInput, dateOfTransaction, transactionDatePicker, transactionAmount, transactionAmountInput);
+        inputLayout.getChildren().addAll(storeName, storeNameInput, dateOfTransaction, transactionDatePicker, transactionAmount, transactionAmountInput, transactionCategory, transactionDropDown, transactionNote, transactionNotes);
         return inputLayout;
     }
     private List<Category> filterListBasedOnParent(Category category){
         List<Category> childCategories = 
         categoriesList.stream()
             .filter(child -> child.getParentCategory() != null && child.getParentCategory().equals(category))
-            .toList();
+            .collect(Collectors.toList());
 
         return childCategories;
     }
@@ -249,7 +259,27 @@ public class BudgetTracker extends Application {
         
         return categoriesForTransactions;
     }
+    private List<Category> buildTransactionCategoryOptions(){
+        List<Category> parentCategoryList = new ArrayList<>();
+        for (Category each: categoriesList){
+            if (each.getParentCategory() == null){
+                parentCategoryList.add(each);
+            }
+        }
+        parentCategoryList.sort(Comparator.comparing(Category::getCategoryName));
 
+        List<Category> finalDropDownList = new ArrayList<>();
+        for (Category category: parentCategoryList){
+            finalDropDownList.add(category);
+            List<Category> listOfChildren = filterListBasedOnParent(category);
+            listOfChildren.sort(Comparator.comparing(Category::getCategoryName));
+            for (Category childCategory: listOfChildren){
+                finalDropDownList.add(childCategory);
+            }
+        }
+
+        return finalDropDownList;
+    }
     @Override 
     public void start(Stage window) {
         BorderPane layout = new BorderPane();

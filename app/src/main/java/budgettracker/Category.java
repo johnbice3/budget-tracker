@@ -21,4 +21,8 @@
         public Category getParentCategory(){
             return this.parent;
         }
+        @Override 
+        public String toString(){
+            return this.name;
+        }
     }
