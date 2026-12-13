@@ -29,10 +29,10 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
+import javafx.scene.control.ListCell;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
-import javafx.scene.text.Text;
 import javafx.stage.Stage;
 
 
@@ -232,7 +232,43 @@ public class BudgetTracker extends Application {
         TextField transactionNotes = new TextField();
         
         transactionDropDown.getItems().addAll(buildTransactionCategoryOptions());
-        System.out.println(transactionDropDown.getItems());
+        transactionDropDown.setCellFactory(param -> new ListCell<Category>() {
+
+            @Override
+            protected void updateItem(Category item, boolean empty){
+                super.updateItem(item, empty);
+
+                if (empty || item == null){
+                    setText(null);
+                    setDisable(false);
+                } else {
+                    if (item.getParentCategory() != null){
+                        setText("    " + item.getCategoryName());
+                        setStyle("-fx-font-weight:normal;");
+                    } else {
+                        setText(item.getCategoryName());
+                        setStyle("-fx-font-weight: bold;");
+                    }
+                    if (!filterListBasedOnParent(item).isEmpty()){
+                        setDisable(true);
+                    } else {
+                        setDisable(false);
+                    }
+                }
+            }
+        });
+        transactionDropDown.setButtonCell(new ListCell<Category>(){
+            @Override
+            protected void updateItem(Category item, boolean empty){
+                super.updateItem(item, empty);
+                if (empty || item == null){
+                    setText(null);
+                } else {
+                    setText(item.getCategoryName());
+                }
+                
+            }
+        });
 
         inputLayout.getChildren().addAll(storeName, storeNameInput, dateOfTransaction, transactionDatePicker, transactionAmount, transactionAmountInput, transactionCategory, transactionDropDown, transactionNote, transactionNotes);
         return inputLayout;
@@ -337,13 +373,6 @@ public class BudgetTracker extends Application {
         Category utilities = new Category("Utilities", null);
         categoriesList.addAll(car, house, gas, maintenance, mortgage, utilities);
 
-
-        for (Category each: filterListBasedOnParent(car)){
-            System.out.println(each.getCategoryName());
-        }
-        for (Category each: filterCategoriesForTransactions()){
-            System.out.println(each.getCategoryName());
-        }
         transactionsList.add(new Transaction("Shell", LocalDate.of(2026, 1, 10), new BigDecimal(150), gas));
         transactionsList.add(new Transaction("Auto Shop", LocalDate.of(2026, 1, 12), new BigDecimal(200), maintenance));
         transactionsList.add(new Transaction("Mortgage Company", LocalDate.of(2026, 1, 5), new BigDecimal(1200), mortgage));
