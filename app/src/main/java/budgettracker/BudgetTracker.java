@@ -310,6 +310,7 @@ public class BudgetTracker extends Application {
                         BigDecimal transactionBigDecimal = new BigDecimal(transactionAmountInput.getText());
                         if (transactionBigDecimal.compareTo(BigDecimal.ZERO) <= 0){
                             errorLabel.setText("Transaction amount must be greater than zero.");
+                            validTransaction = false;
                         }
                     } 
                     catch (NumberFormatException e) {
@@ -360,6 +361,56 @@ public class BudgetTracker extends Application {
         
         return categoriesForTransactions;
     }
+    private VBox manageCategoriesView(BorderPane layout){
+        VBox categoryManager = new VBox();
+        HBox newCategoryItems = new HBox();
+        HBox optionalParentsItems = new HBox();
+        Label newCategoryLabel = new Label("Input new category name: ");
+        TextField newCategoryInput = new TextField();
+        Label optionalParentLabel = new Label("Optional Parent Category: ");
+        ComboBox<Category> optionalParentCombo = new ComboBox<>();
+        optionalParentCombo.getItems().addAll(filterCategoriesForParentSelection());
+        optionalParentCombo.setPromptText("Optional Parent Category");
+        Button submitNewCategoryButton = new Button("Submit");
+
+        newCategoryItems.getChildren().addAll(newCategoryLabel, newCategoryInput);
+        newCategoryItems.setSpacing(10);
+        optionalParentsItems.getChildren().addAll(optionalParentLabel, optionalParentCombo);
+        optionalParentsItems.setSpacing(10);
+        categoryManager.getChildren().addAll(newCategoryItems, optionalParentsItems, submitNewCategoryButton);
+        categoryManager.setSpacing(10);
+        categoryManager.setPadding(new Insets(20));
+
+        for (Category each:buildTransactionCategoryOptions()){
+            if (each.getParentCategory() != null){
+                Label categories = new Label("    " + each.getCategoryName());
+                categoryManager.getChildren().add(categories);
+            } else {
+                Label categories = new Label(each.getCategoryName());
+                categoryManager.getChildren().add(categories);
+                categories.setStyle("-fx-font-weight: bold;");
+            }
+        }
+
+        submitNewCategoryButton.setOnAction(event -> {
+            if (newCategoryInput.getText().isEmpty()) {
+                Label categoryInputError = new Label("Category name cannot be blank.");
+                newCategoryItems.getChildren().add(categoryInputError);
+            } else {
+                if (optionalParentCombo.getValue() == null){
+                    Category newStandAloneCategory = new Category(newCategoryInput.getText(), null);
+                    categoriesList.add(newStandAloneCategory);
+                } else {
+                    Category newChildCategory = new Category(newCategoryInput.getText(), optionalParentCombo.getValue());
+                    categoriesList.add(newChildCategory);
+                }
+                layout.setCenter(manageCategoriesView(layout));
+            }
+            
+        });
+
+        return categoryManager;
+    }
     private List<Category> buildTransactionCategoryOptions(){
         List<Category> parentCategoryList = new ArrayList<>();
         for (Category each: categoriesList){
@@ -380,6 +431,16 @@ public class BudgetTracker extends Application {
         }
 
         return finalDropDownList;
+    }
+    private List<Category> filterCategoriesForParentSelection(){
+        List<Category> listOfParentCategories = new ArrayList<>();
+
+        for (Category each: categoriesList){
+            if (each.getParentCategory() == null){
+                listOfParentCategories.add(each);
+            }
+        }
+        return listOfParentCategories;
     }
     @Override 
     public void start(Stage window) {
@@ -428,6 +489,9 @@ public class BudgetTracker extends Application {
         );
         transactionInputs.setOnAction(event ->
             layout.setCenter(transactionInputView())
+        );
+        transactionCategoryOptions.setOnAction(event ->
+            layout.setCenter(manageCategoriesView(layout))
         );
 
         Category car = new Category("Car", null);
