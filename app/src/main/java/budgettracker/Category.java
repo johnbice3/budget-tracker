@@ -25,4 +25,7 @@
         public String toString(){
             return this.name;
         }
+        public void setCategoryName(String name){
+            this.name = name;
+        }
     }

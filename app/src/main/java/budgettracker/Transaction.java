@@ -35,4 +35,7 @@ public class Transaction {
     public String getNotes(){
         return this.notes;
     }
+    public void setCategory(Category category){
+        this.category = category;
+    }
 }

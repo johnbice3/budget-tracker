@@ -27,6 +27,7 @@ import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.ListCell;
@@ -35,13 +36,11 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
-
-
 public class BudgetTracker extends Application {
     private ObservableList<Transaction> transactionsList = FXCollections.observableArrayList();
     private ObservableList<Category> categoriesList = FXCollections.observableArrayList();
 
-    private VBox createMonthlyView(Month month){
+    private VBox createMonthlyView(Month month, BorderPane layout){
 
         List<Transaction> monthlyTransactions = transactionsList.stream()
             .filter(transaction -> transaction.getDate().getMonth() == month)
@@ -106,12 +105,13 @@ public class BudgetTracker extends Application {
         dataTable.getColumns().addAll(category, amount, percentage, transactions);
 
         TableView<Transaction> transactionTable = new TableView<>();
+        transactionTable.setEditable(true);
         transactionTable.setPrefWidth(450);
         transactionTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
         TableColumn<Transaction, String> store = new TableColumn<>("Store");
         TableColumn<Transaction, LocalDate> date = new TableColumn<>("Date");
         TableColumn<Transaction, BigDecimal> transactionAmount = new TableColumn<>("Amount");
-        TableColumn<Transaction, String> transactionCategory = new TableColumn<>("Category");
+        TableColumn<Transaction, Category> transactionCategory = new TableColumn<>("Category");
         TableColumn<Transaction, String> transactionNote = new TableColumn<>("Notes");
 
         store.setStyle("-fx-alignment: CENTER;");
@@ -124,7 +124,8 @@ public class BudgetTracker extends Application {
         transactionAmount.setPrefWidth(100);
         transactionCategory.setPrefWidth(80);
         transactionNote.setPrefWidth(100);
-
+        transactionCategory.setEditable(true);
+        
         transactionTable.getColumns().addAll(store, date, transactionAmount, transactionCategory, transactionNote);
         
         ObservableList<PieChart.Data> chartData = FXCollections.observableArrayList();
@@ -199,8 +200,16 @@ public class BudgetTracker extends Application {
             }
         });
         transactionCategory.setCellValueFactory(cellData -> 
-            new ReadOnlyObjectWrapper<>(cellData.getValue().getCategory().getCategoryName())
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getCategory())
         );
+        transactionCategory.setCellFactory(column -> 
+            new CategoryEditingCell(FXCollections.observableArrayList(buildTransactionCategoryOptions()))
+        );
+
+        transactionCategory.setOnEditCommit(event -> {
+            event.getRowValue().setCategory(event.getNewValue());
+            layout.setCenter(createMonthlyView(month, layout));
+        });
         transactionNote.setCellValueFactory(cellData ->
             new ReadOnlyObjectWrapper<>(cellData.getValue().getNotes())
         );
@@ -372,43 +381,94 @@ public class BudgetTracker extends Application {
         optionalParentCombo.getItems().addAll(filterCategoriesForParentSelection());
         optionalParentCombo.setPromptText("Optional Parent Category");
         Button submitNewCategoryButton = new Button("Submit");
+        Button clearParentDropDown = new Button("Clear Parent Selection");
+        ComboBox<Category> categoriesForModification = new ComboBox<>();
+        categoriesForModification.getItems().addAll(buildTransactionCategoryOptions());
+        Label renameCategory = new Label("Category to rename: ");
+        HBox renamingItems = new HBox();
+        TextField newNameForRenaming = new TextField();
+        Button confirmRenameButton = new Button("Confirm Rename");
+        renamingItems.getChildren().addAll(renameCategory, categoriesForModification, newNameForRenaming, confirmRenameButton);
 
         newCategoryItems.getChildren().addAll(newCategoryLabel, newCategoryInput);
         newCategoryItems.setSpacing(10);
-        optionalParentsItems.getChildren().addAll(optionalParentLabel, optionalParentCombo);
+        optionalParentsItems.getChildren().addAll(optionalParentLabel, optionalParentCombo, clearParentDropDown);
         optionalParentsItems.setSpacing(10);
-        categoryManager.getChildren().addAll(newCategoryItems, optionalParentsItems, submitNewCategoryButton);
+        categoryManager.getChildren().addAll(newCategoryItems, optionalParentsItems, submitNewCategoryButton, renamingItems);
         categoryManager.setSpacing(10);
         categoryManager.setPadding(new Insets(20));
 
         for (Category each:buildTransactionCategoryOptions()){
+            HBox fullCategoryBox = new HBox();
+            Label categories = new Label(each.getCategoryName());
+            Button deleteCategoryButton = new Button("x");
+            Label deleteErrorNotice = new Label("");
+            deleteCategoryButton.setTooltip(new Tooltip("Delete category"));
+            deleteCategoryButton.setOnAction(event -> {
+                if (categoryHasTransactions(each) || !filterListBasedOnParent(each).isEmpty()){
+                    if (categoryHasTransactions(each)){
+                        deleteErrorNotice.setText("Must reassign transactions before you can delete this category.");
+                    } else if (!filterListBasedOnParent(each).isEmpty()){
+                        deleteErrorNotice.setText("Must delete child categories before you can delete this category.");
+                    }
+                } else {
+                    categoriesList.remove(each);
+                    layout.setCenter(manageCategoriesView(layout));
+                }
+            });
+            fullCategoryBox.getChildren().addAll(categories, deleteCategoryButton, deleteErrorNotice);
+            fullCategoryBox.setSpacing(10);
+            categoryManager.getChildren().add(fullCategoryBox);
             if (each.getParentCategory() != null){
-                Label categories = new Label("    " + each.getCategoryName());
-                categoryManager.getChildren().add(categories);
+                categories.setText("    " + each.getCategoryName());
             } else {
-                Label categories = new Label(each.getCategoryName());
-                categoryManager.getChildren().add(categories);
                 categories.setStyle("-fx-font-weight: bold;");
             }
         }
+        Label categoryInputError = new Label();
+        optionalParentsItems.getChildren().add(categoryInputError);
+        Label renamingInputError = new Label();
+        renamingItems.getChildren().add(renamingInputError);
 
+        clearParentDropDown.setOnAction(event -> optionalParentCombo.setValue(null));
         submitNewCategoryButton.setOnAction(event -> {
-            if (newCategoryInput.getText().isEmpty()) {
-                Label categoryInputError = new Label("Category name cannot be blank.");
-                newCategoryItems.getChildren().add(categoryInputError);
-            } else {
+            categoryInputError.setText("");
+            if (newCategoryInput.getText().isBlank()) {
+                categoryInputError.setText("Category name cannot be blank.");
+            } 
+            else if (optionalParentCombo.getValue() != null && categoryHasTransactions(optionalParentCombo.getValue())){
+                categoryInputError.setText("Transactions must be reassigned before this category can be made a parent category.");
+            }
+            else {
                 if (optionalParentCombo.getValue() == null){
                     Category newStandAloneCategory = new Category(newCategoryInput.getText(), null);
                     categoriesList.add(newStandAloneCategory);
                 } else {
                     Category newChildCategory = new Category(newCategoryInput.getText(), optionalParentCombo.getValue());
                     categoriesList.add(newChildCategory);
+
                 }
+                newCategoryInput.clear();
+                optionalParentCombo.setValue(null);
                 layout.setCenter(manageCategoriesView(layout));
+            }
+        });
+        confirmRenameButton.setOnAction(event -> {
+            renamingInputError.setText("");
+            if (!(newNameForRenaming.getText().isBlank()) && categoriesForModification.getValue() != null){
+                categoriesForModification.getValue().setCategoryName(newNameForRenaming.getText().trim());
+                newNameForRenaming.clear();
+                categoriesForModification.setValue(null);
+                layout.setCenter(manageCategoriesView(layout));
+            } else {
+                if (categoriesForModification.getValue() == null){
+                    renamingInputError.setText("You must select a category to rename.");
+                } else if (newNameForRenaming.getText().isBlank()) {
+                    renamingInputError.setText("You must provide a valid name for renaming.");
+                }
             }
             
         });
-
         return categoryManager;
     }
     private List<Category> buildTransactionCategoryOptions(){
@@ -441,6 +501,10 @@ public class BudgetTracker extends Application {
             }
         }
         return listOfParentCategories;
+    }
+    private boolean categoryHasTransactions(Category category){
+        return transactionsList.stream()
+            .anyMatch(transaction -> transaction.getCategory().equals(category));
     }
     @Override 
     public void start(Stage window) {
@@ -482,10 +546,10 @@ public class BudgetTracker extends Application {
         layout.setTop(tabViews);
 
         januaryView.setOnAction(event -> 
-            layout.setCenter(createMonthlyView(Month.JANUARY))
+            layout.setCenter(createMonthlyView(Month.JANUARY, layout))
         );
         februaryView.setOnAction(event ->
-            layout.setCenter(createMonthlyView(Month.FEBRUARY))
+            layout.setCenter(createMonthlyView(Month.FEBRUARY, layout))
         );
         transactionInputs.setOnAction(event ->
             layout.setCenter(transactionInputView())
