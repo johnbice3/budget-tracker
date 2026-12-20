@@ -6,6 +6,7 @@ import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.Month;
+import java.time.format.TextStyle;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -35,6 +36,8 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.geometry.Side;
+import javafx.geometry.Pos;
 
 public class BudgetTracker extends Application {
     private ObservableList<Transaction> transactionsList = FXCollections.observableArrayList();
@@ -50,44 +53,21 @@ public class BudgetTracker extends Application {
             .map(transaction -> transaction.getAmount())
             .reduce(BigDecimal.ZERO, (currentAmount, transaction) -> currentAmount.add(transaction));
 
-        Map<Category, BigDecimal> transactionMap = new HashMap<>(); 
-        for (Category category: filterCategoriesForTransactions()){
-            transactionMap.put(category, BigDecimal.ZERO);
-        }
-        for (Transaction transaction: monthlyTransactions){
-            BigDecimal currentTotal = transactionMap.get(transaction.getCategory());
-            BigDecimal updatedTotal = currentTotal.add(transaction.getAmount());
-            transactionMap.replace(transaction.getCategory(), updatedTotal);
-        }
-        Map<Category, BigDecimal> parentCategoryMap = new HashMap<>();
-        for (Category each: categoriesList){
-            if (each.getParentCategory() == null){
-                parentCategoryMap.put(each, BigDecimal.ZERO);
-            }
-        }
-        for (Transaction each: monthlyTransactions){
-            Category destinationCategory;
-
-            if (each.getCategory().getParentCategory() == null){
-                destinationCategory = each.getCategory();
-            } else {
-                destinationCategory = each.getCategory().getParentCategory();
-            }
-            BigDecimal currentTotal = parentCategoryMap.get(destinationCategory);
-            BigDecimal updatedTotal = currentTotal.add(each.getAmount());
-            parentCategoryMap.replace(destinationCategory, updatedTotal);
-        }
+        Map<Category, BigDecimal> transactionMap = helperToMapTransactions(monthlyTransactions);
+        Map<Category, BigDecimal> parentCategoryMap = helperToMapParents(monthlyTransactions);
+        
         VBox monthlyLayout = new VBox();
         HBox header = new HBox();
         NumberFormat currencyFormatter = NumberFormat.getCurrencyInstance(Locale.US);
         String stringMonthlySpend = currencyFormatter.format(monthlySpend);
-        Label monthInfo = new Label(month + " - Total Spend: " + stringMonthlySpend);
+        Label monthInfo = new Label(month.getDisplayName(TextStyle.FULL, Locale.US) + " - Total Spend: " + stringMonthlySpend);
         Label transactionCount = new Label("Transactions: " + monthlyTransactionCount);
-        HBox chartArea = new HBox();
+        VBox chartArea = new VBox();
+        HBox tableArea = new HBox();
         PieChart transactionSummary = new PieChart();
         TableView<CategorySummary> dataTable = new TableView<>();
-        dataTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
-        dataTable.setPrefWidth(300);
+        dataTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        dataTable.setPrefWidth(400);
         TableColumn<CategorySummary, String> category = new TableColumn<>("Category");
         TableColumn<CategorySummary, BigDecimal> amount = new TableColumn<>("Amount");
         TableColumn<CategorySummary, Double> percentage = new TableColumn<>("Percentage");
@@ -97,16 +77,18 @@ public class BudgetTracker extends Application {
         amount.setStyle("-fx-alignment: CENTER;");
         percentage.setStyle("-fx-alignment: CENTER;");
         transactions.setStyle("-fx-alignment: CENTER;");
-        category.setPrefWidth(80);
-        amount.setPrefWidth(70);
-        percentage.setPrefWidth(70);
-        transactions.setPrefWidth(80);
+        category.setPrefWidth(110);
+        amount.setPrefWidth(90);
+        percentage.setPrefWidth(90);
+        transactions.setPrefWidth(110);
+        monthInfo.setPadding(new Insets(10));
+        transactionCount.setPadding(new Insets(10));
 
         dataTable.getColumns().addAll(category, amount, percentage, transactions);
 
         TableView<Transaction> transactionTable = new TableView<>();
         transactionTable.setEditable(true);
-        transactionTable.setPrefWidth(450);
+        transactionTable.setPrefWidth(550);
         transactionTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
         TableColumn<Transaction, String> store = new TableColumn<>("Store");
         TableColumn<Transaction, LocalDate> date = new TableColumn<>("Date");
@@ -119,11 +101,11 @@ public class BudgetTracker extends Application {
         transactionAmount.setStyle("-fx-alignment: CENTER;");
         transactionCategory.setStyle("-fx-alignment: CENTER;");
         transactionNote.setStyle("-fx-alignment: CENTER;");
-        store.setPrefWidth(100);
+        store.setPrefWidth(140);
         date.setPrefWidth(80);
         transactionAmount.setPrefWidth(100);
-        transactionCategory.setPrefWidth(80);
-        transactionNote.setPrefWidth(100);
+        transactionCategory.setPrefWidth(90);
+        transactionNote.setPrefWidth(140);
         transactionCategory.setEditable(true);
         
         transactionTable.getColumns().addAll(store, date, transactionAmount, transactionCategory, transactionNote);
@@ -174,6 +156,18 @@ public class BudgetTracker extends Application {
         percentage.setCellValueFactory(cellData ->
             new ReadOnlyObjectWrapper<>(cellData.getValue().getPercentage())
         );
+        percentage.setCellFactory(column -> new TableCell<CategorySummary, Double>(){
+            @Override
+            protected void updateItem(Double item, boolean empty){
+                super.updateItem(item, empty);
+                if (empty){
+                    setText(null);
+                } 
+                else {
+                    setText(String.format("%.2f", item) + "%");
+                }
+            }
+        });
         transactions.setCellValueFactory(cellData ->
             new ReadOnlyObjectWrapper<>(cellData.getValue().getTransactionCount())
         );
@@ -218,14 +212,58 @@ public class BudgetTracker extends Application {
         transactionSummary.setLabelsVisible(true);
         dataTable.setItems(categorySummaryData);
         transactionTable.setItems(FXCollections.observableArrayList(monthlyTransactions));
-        chartArea.getChildren().addAll(transactionSummary, dataTable, transactionTable);
-        chartArea.setSpacing(10);
+        tableArea.getChildren().addAll(dataTable, transactionTable);
+        tableArea.setSpacing(10);
+        tableArea.setAlignment(Pos.CENTER);
+        chartArea.getChildren().addAll(transactionSummary, tableArea);
+        chartArea.setSpacing(40);
+        chartArea.setAlignment(Pos.CENTER);
+        transactionSummary.setLegendVisible(false);
+
         header.getChildren().addAll(monthInfo, transactionCount);
         monthlyLayout.getChildren().addAll(header, chartArea);
         monthlyLayout.setSpacing(10);
-        header.setSpacing(15);
-
+        header.setSpacing(5);
+        monthlyLayout.setStyle(
+            "-fx-border-color: gray; " +
+            "-fx-border-width: 2; " +
+            "-fx-border-radius: 5; " +
+            "-fx-padding: 10;"
+        );
         return monthlyLayout;
+    }
+    private Map<Category, BigDecimal> helperToMapTransactions(List<Transaction> transactionsList){
+        Map<Category, BigDecimal> transactionMap = new HashMap<>(); 
+        for (Category category: filterCategoriesForTransactions()){
+            transactionMap.put(category, BigDecimal.ZERO);
+        }
+        for (Transaction transaction: transactionsList){
+            BigDecimal currentTotal = transactionMap.get(transaction.getCategory());
+            BigDecimal updatedTotal = currentTotal.add(transaction.getAmount());
+            transactionMap.replace(transaction.getCategory(), updatedTotal);
+        }
+        return transactionMap;
+    }
+    private Map<Category, BigDecimal> helperToMapParents(List<Transaction> transactionsList){
+        Map<Category, BigDecimal> parentCategoryMap = new HashMap<>();
+        for (Category each: categoriesList){
+            if (each.getParentCategory() == null){
+                parentCategoryMap.put(each, BigDecimal.ZERO);
+            }
+        }
+        for (Transaction each: transactionsList){
+            Category destinationCategory;
+
+            if (each.getCategory().getParentCategory() == null){
+                destinationCategory = each.getCategory();
+            } else {
+                destinationCategory = each.getCategory().getParentCategory();
+            }
+            BigDecimal currentTotal = parentCategoryMap.get(destinationCategory);
+            BigDecimal updatedTotal = currentTotal.add(each.getAmount());
+            parentCategoryMap.replace(destinationCategory, updatedTotal);
+        }
+        return parentCategoryMap;
     }
     private VBox transactionInputView(){
         VBox inputLayout = new VBox();
@@ -241,7 +279,12 @@ public class BudgetTracker extends Application {
         TextField transactionNotes = new TextField();
         Button submitButton = new Button("Submit");
         Label errorLabel = new Label("");
-        
+        storeNameInput.setMaxWidth(200);
+        transactionDatePicker.setMaxWidth(200);
+        transactionAmountInput.setMaxWidth(200);
+        transactionDropDown.setMaxWidth(200);
+        transactionNotes.setMaxWidth(200);
+        inputLayout.setPadding(new Insets(20));
         transactionDropDown.getItems().addAll(buildTransactionCategoryOptions());
         transactionDropDown.setCellFactory(param -> new ListCell<Category>() {
 
@@ -295,7 +338,13 @@ public class BudgetTracker extends Application {
             submitButton,
             errorLabel
         );
-
+        inputLayout.setMargin(submitButton, new Insets(10, 0, 0, 0));
+        inputLayout.setStyle(
+            "-fx-border-color: gray; " +
+            "-fx-border-width: 2; " +
+            "-fx-border-radius: 5; " +
+            "-fx-padding: 10;"
+        );
         submitButton.setOnAction(event -> {
                 boolean validTransaction = true;
                 if (storeNameInput.getText().isBlank()){
@@ -345,7 +394,7 @@ public class BudgetTracker extends Application {
                 }
             }
         );
-
+        
         return inputLayout;
     }
     private List<Category> filterListBasedOnParent(Category category){
@@ -372,6 +421,7 @@ public class BudgetTracker extends Application {
     }
     private VBox manageCategoriesView(BorderPane layout){
         VBox categoryManager = new VBox();
+        VBox createNewCategory = new VBox();
         HBox newCategoryItems = new HBox();
         HBox optionalParentsItems = new HBox();
         Label newCategoryLabel = new Label("Input new category name: ");
@@ -382,28 +432,71 @@ public class BudgetTracker extends Application {
         optionalParentCombo.setPromptText("Optional Parent Category");
         Button submitNewCategoryButton = new Button("Submit");
         Button clearParentDropDown = new Button("Clear Parent Selection");
+
         ComboBox<Category> categoriesForModification = new ComboBox<>();
         categoriesForModification.getItems().addAll(buildTransactionCategoryOptions());
         Label renameCategory = new Label("Category to rename: ");
-        HBox renamingItems = new HBox();
+        VBox renamingItems = new VBox();
+        HBox categoryInfoToRename = new HBox();
+        HBox newCategoryInfoForRename = new HBox();
+        categoryInfoToRename.getChildren().addAll(renameCategory, categoriesForModification);
+        categoryInfoToRename.setSpacing(10);
+        Label newCategoryName = new Label("New name for category: ");
         TextField newNameForRenaming = new TextField();
         Button confirmRenameButton = new Button("Confirm Rename");
-        renamingItems.getChildren().addAll(renameCategory, categoriesForModification, newNameForRenaming, confirmRenameButton);
+        newCategoryInfoForRename.getChildren().addAll(newCategoryName, newNameForRenaming);
+        newCategoryInfoForRename.setSpacing(10);
+        renamingItems.getChildren().addAll(categoryInfoToRename, newCategoryInfoForRename, confirmRenameButton);
+        renamingItems.setSpacing(10);
 
         newCategoryItems.getChildren().addAll(newCategoryLabel, newCategoryInput);
         newCategoryItems.setSpacing(10);
         optionalParentsItems.getChildren().addAll(optionalParentLabel, optionalParentCombo, clearParentDropDown);
         optionalParentsItems.setSpacing(10);
-        categoryManager.getChildren().addAll(newCategoryItems, optionalParentsItems, submitNewCategoryButton, renamingItems);
+        optionalParentsItems.setPadding(new Insets(10, 0, 10, 0));
+        createNewCategory.getChildren().addAll(newCategoryItems, optionalParentsItems, submitNewCategoryButton);
+        categoryManager.getChildren().addAll(createNewCategory, renamingItems);
+        createNewCategory.setStyle(
+            "-fx-border-color: gray; " +
+            "-fx-border-width: 2; " +
+            "-fx-border-radius: 5; " +
+            "-fx-padding: 10;"
+        );
+        renamingItems.setStyle(
+            "-fx-border-color: gray; " +
+            "-fx-border-width: 2; " +
+            "-fx-border-radius: 5; " +
+            "-fx-padding: 10;"
+        );
         categoryManager.setSpacing(10);
-        categoryManager.setPadding(new Insets(20));
-
+        categoryManager.setPadding(new Insets(10));
+        Label currentCategories = new Label("Current Categories");
+        currentCategories.setStyle(
+            "-fx-font-size: 18px;" +
+            "-fx-font-weight: bold;"
+        );
+        VBox currentCategoriesBox = new VBox();
+        currentCategoriesBox.getChildren().add(currentCategories);
+        categoryManager.getChildren().add(currentCategoriesBox);
+        currentCategoriesBox.setStyle(
+            "-fx-border-color: gray; " +
+            "-fx-border-width: 2; " +
+            "-fx-border-radius: 5; " +
+            "-fx-padding: 10;"
+        );
         for (Category each:buildTransactionCategoryOptions()){
             HBox fullCategoryBox = new HBox();
+            fullCategoryBox.setAlignment(Pos.CENTER_LEFT);
             Label categories = new Label(each.getCategoryName());
             Button deleteCategoryButton = new Button("x");
             Label deleteErrorNotice = new Label("");
             deleteCategoryButton.setTooltip(new Tooltip("Delete category"));
+            deleteCategoryButton.setStyle(
+                "-fx-background-color: transparent; " +
+                "-fx-border-color: transparent; " +
+                "-fx-text-fill: red; " +
+                "-fx-font-weight: bold; "
+            );
             deleteCategoryButton.setOnAction(event -> {
                 if (categoryHasTransactions(each) || !filterListBasedOnParent(each).isEmpty()){
                     if (categoryHasTransactions(each)){
@@ -418,17 +511,21 @@ public class BudgetTracker extends Application {
             });
             fullCategoryBox.getChildren().addAll(categories, deleteCategoryButton, deleteErrorNotice);
             fullCategoryBox.setSpacing(10);
-            categoryManager.getChildren().add(fullCategoryBox);
+            currentCategoriesBox.getChildren().add(fullCategoryBox);
             if (each.getParentCategory() != null){
                 categories.setText("    " + each.getCategoryName());
             } else {
                 categories.setStyle("-fx-font-weight: bold;");
             }
         }
+        
         Label categoryInputError = new Label();
         optionalParentsItems.getChildren().add(categoryInputError);
         Label renamingInputError = new Label();
-        renamingItems.getChildren().add(renamingInputError);
+        HBox renameSubmitAndError = new HBox();
+        renameSubmitAndError.getChildren().addAll(confirmRenameButton, renamingInputError);
+        renamingItems.getChildren().add(renameSubmitAndError);
+        renameSubmitAndError.setSpacing(10);
 
         clearParentDropDown.setOnAction(event -> optionalParentCombo.setValue(null));
         submitNewCategoryButton.setOnAction(event -> {
@@ -436,9 +533,6 @@ public class BudgetTracker extends Application {
             if (newCategoryInput.getText().isBlank()) {
                 categoryInputError.setText("Category name cannot be blank.");
             } 
-            else if (optionalParentCombo.getValue() != null && categoryHasTransactions(optionalParentCombo.getValue())){
-                categoryInputError.setText("Transactions must be reassigned before this category can be made a parent category.");
-            }
             else {
                 if (optionalParentCombo.getValue() == null){
                     Category newStandAloneCategory = new Category(newCategoryInput.getText(), null);
@@ -446,7 +540,6 @@ public class BudgetTracker extends Application {
                 } else {
                     Category newChildCategory = new Category(newCategoryInput.getText(), optionalParentCombo.getValue());
                     categoriesList.add(newChildCategory);
-
                 }
                 newCategoryInput.clear();
                 optionalParentCombo.setValue(null);
@@ -469,6 +562,7 @@ public class BudgetTracker extends Application {
             }
             
         });
+
         return categoryManager;
     }
     private List<Category> buildTransactionCategoryOptions(){
@@ -505,6 +599,49 @@ public class BudgetTracker extends Application {
     private boolean categoryHasTransactions(Category category){
         return transactionsList.stream()
             .anyMatch(transaction -> transaction.getCategory().equals(category));
+    }
+    private VBox createYearToDateView(BorderPane layout){
+        VBox yearToDateLayout = new VBox();
+        ComboBox<Integer> yearsForYearToDate = new ComboBox<>();
+        List<Integer> availableYears = yearsWithinTransactionRecords(transactionsList);
+        yearsForYearToDate.getItems().addAll(availableYears);
+
+        yearToDateLayout.getChildren().addAll(yearsForYearToDate);
+        List<Transaction> yearlyTransactions = new ArrayList<>();
+        Label yearlyTransactionCountLabel = new Label("Transactions: ");
+        HBox yearToDateHeader = new HBox();
+        Label yearInfo = new Label("Select a year");
+
+        yearsForYearToDate.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
+            yearlyTransactions.clear();
+            if (newValue != null) {
+                yearlyTransactions.addAll(transactionsList.stream()
+                    .filter(transaction -> transaction.getDate().getYear() == newValue)
+                    .toList());
+                BigDecimal yearlySpend = yearlyTransactions.stream()
+                    .map(transaction -> transaction.getAmount())
+                    .reduce(BigDecimal.ZERO, (currentAmount, transactionAmount) -> currentAmount.add(transactionAmount));
+                int yearlyTransactionCount = yearlyTransactions.size();
+                yearlyTransactionCountLabel.setText("Transactions: " + yearlyTransactionCount);
+                yearInfo.setText(newValue.toString() + " - Total Spend: " + NumberFormat.getCurrencyInstance(Locale.US).format(yearlySpend));
+            }
+        });
+        if (!availableYears.isEmpty()){
+            yearsForYearToDate.getSelectionModel().select(0);
+        }
+        yearToDateHeader.getChildren().addAll(yearInfo, yearlyTransactionCountLabel);
+        yearToDateLayout.getChildren().add(yearToDateHeader);
+
+        return yearToDateLayout;
+    }
+    private List<Integer> yearsWithinTransactionRecords(List<Transaction> transactionsList){
+        List<Integer> yearlyTransactions = transactionsList.stream()
+            .map(transaction -> transaction.getDate().getYear())
+            .distinct()
+            .sorted(Comparator.reverseOrder())
+            .collect(Collectors.toList());
+
+        return yearlyTransactions;
     }
     @Override 
     public void start(Stage window) {
@@ -543,6 +680,13 @@ public class BudgetTracker extends Application {
         additionalViews.setSpacing(20);
 
         tabViews.getChildren().addAll(firstRowOfMonths, additionalViews);
+        tabViews.setPadding(new Insets(0, 0, 10, 0));
+        tabViews.setStyle(
+            "-fx-border-color: gray; " +
+            "-fx-border-width: 2; " +
+            "-fx-border-radius: 5; " +
+            "-fx-padding: 10;"
+        );
         layout.setTop(tabViews);
 
         januaryView.setOnAction(event -> 
@@ -550,6 +694,36 @@ public class BudgetTracker extends Application {
         );
         februaryView.setOnAction(event ->
             layout.setCenter(createMonthlyView(Month.FEBRUARY, layout))
+        );
+        marchView.setOnAction(event -> 
+            layout.setCenter(createMonthlyView(Month.MARCH, layout))
+        );
+        aprilView.setOnAction(event ->
+            layout.setCenter(createMonthlyView(Month.APRIL, layout))
+        );
+        mayView.setOnAction(event -> 
+            layout.setCenter(createMonthlyView(Month.MAY, layout))
+        );
+        juneView.setOnAction(event ->
+            layout.setCenter(createMonthlyView(Month.JUNE, layout))
+        );
+        julyView.setOnAction(event ->
+            layout.setCenter(createMonthlyView(Month.JULY, layout))
+        );
+        augustView.setOnAction(event ->
+            layout.setCenter(createMonthlyView(Month.AUGUST, layout))
+        );
+        septemberView.setOnAction(event ->
+            layout.setCenter(createMonthlyView(Month.SEPTEMBER, layout))
+        );
+        octoberView.setOnAction(event ->
+            layout.setCenter(createMonthlyView(Month.OCTOBER, layout))
+        );
+        novemberView.setOnAction(event ->
+            layout.setCenter(createMonthlyView(Month.NOVEMBER, layout))
+        );
+        decemberView.setOnAction(event ->
+            layout.setCenter(createMonthlyView(Month.DECEMBER, layout))
         );
         transactionInputs.setOnAction(event ->
             layout.setCenter(transactionInputView())
