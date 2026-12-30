@@ -26,6 +26,20 @@ runtime {
         'java.xml',
         'jdk.unsupported'
     ]
+    
+    jpackage {
+        installerType = 'exe'
+        installerName = 'Budget Tracker'
+        appVersion = '1.0.0'
+        imageName = 'Budget Tracker'
+        installerOptions = [
+            '--win-per-user-install',
+            '--win-menu',
+            '--win-shortcut',
+            '--win-dir-chooser',
+            '--win-shortcut-prompt'
+        ]
+    }
 }
 
 // Apply a specific Java toolchain to ease working on different environments.
