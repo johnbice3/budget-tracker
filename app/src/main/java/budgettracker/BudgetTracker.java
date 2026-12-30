@@ -14,8 +14,8 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.stream.Collectors;
+import java.util.Optional;
 
-import budgettracker.BudgetDataManager.LoadedBudgetData;
 import javafx.application.Application;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
@@ -23,6 +23,7 @@ import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
 import javafx.scene.chart.PieChart;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableCell;
@@ -30,9 +31,11 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.Alert.AlertType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.ListCell;
+import javafx.scene.control.ButtonType;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -42,6 +45,7 @@ import javafx.geometry.Pos;
 public class BudgetTracker extends Application {
     private ObservableList<Transaction> transactionsList = FXCollections.observableArrayList();
     private ObservableList<Category> categoriesList = FXCollections.observableArrayList();
+    private BudgetDataManager budgetDataManager = new BudgetDataManager();
 
     private VBox createMonthlyView(Month month, BorderPane layout){
 
@@ -265,7 +269,8 @@ public class BudgetTracker extends Application {
         }
         return parentCategoryMap;
     }
-    private VBox transactionInputView(){
+    private HBox transactionInputView(){
+        HBox fullTransactionView = new HBox();
         VBox inputLayout = new VBox();
         Label storeName = new Label("Store");
         TextField storeNameInput = new TextField();
@@ -387,6 +392,7 @@ public class BudgetTracker extends Application {
                         transactionNotes.getText()
                     );
                     transactionsList.add(transaction);
+                    saveBudgetData();
                     storeNameInput.clear();
                     transactionDatePicker.setValue(null);
                     transactionAmountInput.clear();
@@ -395,8 +401,109 @@ public class BudgetTracker extends Application {
                 }
             }
         );
+        TableView<Transaction> transactionTable = new TableView<>();
+        transactionTable.setEditable(true);
+        transactionTable.setPrefWidth(750);
+        transactionTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        TableColumn<Transaction, String> store = new TableColumn<>("Store");
+        TableColumn<Transaction, LocalDate> date = new TableColumn<>("Date");
+        TableColumn<Transaction, BigDecimal> tableTransactionAmount = new TableColumn<>("Amount");
+        TableColumn<Transaction, Category> tableTransactionCategory = new TableColumn<>("Category");
+        TableColumn<Transaction, String> tableTransactionNote = new TableColumn<>("Notes");
+
+        store.setStyle("-fx-alignment: CENTER;");
+        date.setStyle("-fx-alignment: CENTER;");
+        tableTransactionAmount.setStyle("-fx-alignment: CENTER;");
+        tableTransactionCategory.setStyle("-fx-alignment: CENTER;");
+        tableTransactionNote.setStyle("-fx-alignment: CENTER;");
+        store.setPrefWidth(200);
+        date.setPrefWidth(100);
+        tableTransactionAmount.setPrefWidth(100);
+        tableTransactionCategory.setPrefWidth(150);
+        tableTransactionNote.setPrefWidth(200);
+        tableTransactionCategory.setEditable(true);
         
-        return inputLayout;
+        transactionTable.getColumns().addAll(store, date, tableTransactionAmount, tableTransactionCategory, tableTransactionNote);
+
+        store.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getStore())
+        );
+        date.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getDate())
+        );
+        tableTransactionAmount.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getAmount())
+        );
+        tableTransactionAmount.setCellFactory(column -> new TableCell<Transaction, BigDecimal>(){
+            @Override 
+            protected void updateItem(BigDecimal item, boolean empty){
+                super.updateItem(item, empty);
+
+                if (empty){
+                    setText(null);
+                } else {
+                    NumberFormat currencyFormatter = NumberFormat.getCurrencyInstance(Locale.US);
+                    setText(currencyFormatter.format(item));
+                }
+            }
+        });
+        tableTransactionCategory.setCellValueFactory(cellData -> 
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getCategory())
+        );
+        tableTransactionCategory.setCellFactory(column -> 
+            new CategoryEditingCell(FXCollections.observableArrayList(buildTransactionCategoryOptions()))
+        );
+        tableTransactionCategory.setOnEditCommit(event -> {
+            event.getRowValue().setCategory(event.getNewValue());
+            saveBudgetData();
+        });
+        tableTransactionNote.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getNotes())
+        );
+        transactionTable.setItems(transactionsList);
+        HBox deleteButtonItems = new HBox();
+        Button deleteTransactionButton = new Button("Delete Transaction");
+        Label deleteTransactionError = new Label("");
+        deleteTransactionError.setVisible(false);
+        deleteTransactionError.setManaged(false);
+        deleteButtonItems.getChildren().addAll(deleteTransactionButton, deleteTransactionError);
+        deleteButtonItems.setSpacing(20);
+
+        deleteTransactionButton.setOnAction(event -> {
+            Transaction tableTransactionItem = transactionTable.getSelectionModel().getSelectedItem();
+            if (tableTransactionItem == null){
+                deleteTransactionError.setVisible(true);
+                deleteTransactionError.setManaged(true);
+                deleteTransactionError.setText("Cannot delete - no transaction selected");
+            } else {
+                deleteTransactionError.setVisible(false);
+                deleteTransactionError.setManaged(false);
+                deleteTransactionError.setText("");
+                Alert alert = new Alert(AlertType.CONFIRMATION);
+                alert.setTitle("Delete transaction");
+                alert.setHeaderText("Confirm Transaction Deletion");
+                alert.setContentText("Are you sure you want to delete the transaction from " + 
+                    tableTransactionItem.getStore() + 
+                    " on " + 
+                    tableTransactionItem.getDate()  +
+                    " for the amount of $" +
+                    tableTransactionItem.getAmount() +
+                    "?"
+                );
+                Optional<ButtonType> alertButton = alert.showAndWait();
+                if (alertButton.isPresent() && alertButton.get() == ButtonType.OK){
+                    transactionsList.remove(tableTransactionItem);
+                    saveBudgetData();
+                }
+            }
+        });
+
+        VBox transactionTableBox = new VBox();
+        transactionTableBox.getChildren().addAll(transactionTable, deleteButtonItems);
+        fullTransactionView.getChildren().addAll(inputLayout, transactionTableBox);
+        fullTransactionView.setSpacing(225);
+
+        return fullTransactionView;
     }
     private List<Category> filterListBasedOnParent(Category category){
         List<Category> childCategories = 
@@ -507,6 +614,7 @@ public class BudgetTracker extends Application {
                     }
                 } else {
                     categoriesList.remove(each);
+                    saveBudgetData();
                     layout.setCenter(manageCategoriesView(layout));
                 }
             });
@@ -543,6 +651,7 @@ public class BudgetTracker extends Application {
                     categoriesList.add(newChildCategory);
                 }
                 newCategoryInput.clear();
+                saveBudgetData();
                 optionalParentCombo.setValue(null);
                 layout.setCenter(manageCategoriesView(layout));
             }
@@ -551,6 +660,7 @@ public class BudgetTracker extends Application {
             renamingInputError.setText("");
             if (!(newNameForRenaming.getText().isBlank()) && categoriesForModification.getValue() != null){
                 categoriesForModification.getValue().setCategoryName(newNameForRenaming.getText().trim());
+                saveBudgetData();
                 newNameForRenaming.clear();
                 categoriesForModification.setValue(null);
                 layout.setCenter(manageCategoriesView(layout));
@@ -812,6 +922,10 @@ public class BudgetTracker extends Application {
 
         return yearlyTransactions;
     }
+    private void saveBudgetData(){
+        BudgetData budgetData = new BudgetData(categoriesList, transactionsList);
+        budgetDataManager.saveData(budgetData);
+    }
     @Override 
     public void start(Stage window) {
         BorderPane layout = new BorderPane();
@@ -904,7 +1018,6 @@ public class BudgetTracker extends Application {
             layout.setCenter(manageCategoriesView(layout))
         );
 
-        BudgetDataManager budgetDataManager = new BudgetDataManager();
         BudgetDataManager.LoadedBudgetData budgetData = budgetDataManager.loadBudgetData();
         categoriesList.addAll(budgetData.categories());
         transactionsList.addAll(budgetData.transactions());
@@ -912,8 +1025,7 @@ public class BudgetTracker extends Application {
         Scene scene = new Scene(layout);
 
         window.setOnCloseRequest(event -> {
-            BudgetData budgetDataRecord = new BudgetData(categoriesList, transactionsList);
-            budgetDataManager.saveData(budgetDataRecord);
+            saveBudgetData();
         });
 
         window.setWidth(1400);
