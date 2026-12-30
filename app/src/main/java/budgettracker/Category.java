@@ -12,6 +12,12 @@
             this.id = nextId;
             nextId++;
         }
+        Category(long id, String name, Category parent){
+            this.id = id;
+            this.name = name;
+            this.parent = parent;
+            nextId = Math.max(nextId, id + 1);
+        }
         public Long getCategoryId(){
             return this.id;
         }
@@ -27,5 +33,8 @@
         }
         public void setCategoryName(String name){
             this.name = name;
+        }
+        public void setParentCategory(Category parent){
+            this.parent = parent;
         }
     }

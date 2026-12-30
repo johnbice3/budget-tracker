@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.stream.Collectors;
 
+import budgettracker.BudgetDataManager.LoadedBudgetData;
 import javafx.application.Application;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
@@ -36,7 +37,6 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
-import javafx.geometry.Side;
 import javafx.geometry.Pos;
 
 public class BudgetTracker extends Application {
@@ -55,7 +55,7 @@ public class BudgetTracker extends Application {
 
         Map<Category, BigDecimal> transactionMap = helperToMapTransactions(monthlyTransactions);
         Map<Category, BigDecimal> parentCategoryMap = helperToMapParents(monthlyTransactions);
-        
+
         VBox monthlyLayout = new VBox();
         HBox header = new HBox();
         NumberFormat currencyFormatter = NumberFormat.getCurrencyInstance(Locale.US);
@@ -373,6 +373,7 @@ public class BudgetTracker extends Application {
                     } 
                     catch (NumberFormatException e) {
                         errorLabel.setText("That isn't a valid number.");
+                        validTransaction = false;
                     }
                 }
                 if (validTransaction){
@@ -611,7 +612,56 @@ public class BudgetTracker extends Application {
         Label yearlyTransactionCountLabel = new Label("Transactions: ");
         HBox yearToDateHeader = new HBox();
         Label yearInfo = new Label("Select a year");
+        yearToDateHeader.setSpacing(15);
+        yearToDateHeader.setPadding(new Insets(10,0,0,0));
 
+        VBox chartArea = new VBox();
+        HBox tableArea = new HBox();
+        PieChart transactionSummary = new PieChart();
+        TableView<CategorySummary> dataTable = new TableView<>();
+        TableView<Transaction> transactionTable = new TableView<>();
+
+        dataTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        dataTable.setPrefWidth(400);
+        TableColumn<CategorySummary, String> category = new TableColumn<>("Category");
+        TableColumn<CategorySummary, BigDecimal> amount = new TableColumn<>("Amount");
+        TableColumn<CategorySummary, Double> percentage = new TableColumn<>("Percentage");
+        TableColumn<CategorySummary, Long> transactions = new TableColumn<>("Transactions");
+
+        category.setStyle("-fx-alignment: CENTER;");
+        amount.setStyle("-fx-alignment: CENTER;");
+        percentage.setStyle("-fx-alignment: CENTER;");
+        transactions.setStyle("-fx-alignment: CENTER;");
+        category.setPrefWidth(110);
+        amount.setPrefWidth(90);
+        percentage.setPrefWidth(90);
+        transactions.setPrefWidth(110);
+
+        dataTable.getColumns().addAll(category, amount, percentage, transactions);
+
+        transactionTable.setEditable(true);
+        transactionTable.setPrefWidth(550);
+        transactionTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        TableColumn<Transaction, String> store = new TableColumn<>("Store");
+        TableColumn<Transaction, LocalDate> date = new TableColumn<>("Date");
+        TableColumn<Transaction, BigDecimal> transactionAmount = new TableColumn<>("Amount");
+        TableColumn<Transaction, Category> transactionCategory = new TableColumn<>("Category");
+        TableColumn<Transaction, String> transactionNote = new TableColumn<>("Notes");
+
+        store.setStyle("-fx-alignment: CENTER;");
+        date.setStyle("-fx-alignment: CENTER;");
+        transactionAmount.setStyle("-fx-alignment: CENTER;");
+        transactionCategory.setStyle("-fx-alignment: CENTER;");
+        transactionNote.setStyle("-fx-alignment: CENTER;");
+        store.setPrefWidth(140);
+        date.setPrefWidth(80);
+        transactionAmount.setPrefWidth(100);
+        transactionCategory.setPrefWidth(90);
+        transactionNote.setPrefWidth(140);
+        transactionCategory.setEditable(true);
+        
+        transactionTable.getColumns().addAll(store, date, transactionAmount, transactionCategory, transactionNote);
+        
         yearsForYearToDate.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
             yearlyTransactions.clear();
             if (newValue != null) {
@@ -620,17 +670,136 @@ public class BudgetTracker extends Application {
                     .toList());
                 BigDecimal yearlySpend = yearlyTransactions.stream()
                     .map(transaction -> transaction.getAmount())
-                    .reduce(BigDecimal.ZERO, (currentAmount, transactionAmount) -> currentAmount.add(transactionAmount));
+                    .reduce(BigDecimal.ZERO, (currentAmount, amountFromTransaction) -> currentAmount.add(amountFromTransaction));
                 int yearlyTransactionCount = yearlyTransactions.size();
                 yearlyTransactionCountLabel.setText("Transactions: " + yearlyTransactionCount);
                 yearInfo.setText(newValue.toString() + " - Total Spend: " + NumberFormat.getCurrencyInstance(Locale.US).format(yearlySpend));
+                Map<Category, BigDecimal> transactionMap = helperToMapTransactions(yearlyTransactions);
+                Map<Category, BigDecimal> parentCategoryMap = helperToMapParents(yearlyTransactions);
+                NumberFormat currencyFormatter = NumberFormat.getCurrencyInstance(Locale.US);
+                ObservableList<PieChart.Data> chartData = FXCollections.observableArrayList();
+                for (Map.Entry<Category, BigDecimal> entry: parentCategoryMap.entrySet()){
+                    if (entry.getValue().compareTo(BigDecimal.ZERO) > 0){
+                        String entryPercentage = String.format("%.2f%%", entry.getValue().divide(yearlySpend, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100")).doubleValue());
+                        String formattedAmount = currencyFormatter.format(entry.getValue());
+                        String entryCategory = entry.getKey().getCategoryName();
+                        String label = entryCategory + " - " + formattedAmount + " (" + entryPercentage + ")";
+                        chartData.add(new PieChart.Data(label, entry.getValue().doubleValue()));
+                    }
+                }
+                ObservableList<CategorySummary> categorySummaryData = FXCollections.observableArrayList();
+                for (Category eachCategory: filterCategoriesForTransactions()){
+                    BigDecimal categoryAmount = transactionMap.get(eachCategory);
+                    long categoryTransactionCount = yearlyTransactions.stream()
+                        .filter(transaction -> transaction.getCategory().equals(eachCategory))
+                        .count();
+                    BigDecimal categoryPercentage = BigDecimal.ZERO;
+                    if (yearlySpend.compareTo(BigDecimal.ZERO) > 0) {
+                        categoryPercentage = categoryAmount.divide(yearlySpend, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
+                    } 
+                    categorySummaryData.add(new CategorySummary(eachCategory.getCategoryName(), categoryAmount, categoryPercentage.doubleValue(), categoryTransactionCount));
+                }
+                
+            transactionSummary.setData(chartData);
+            dataTable.setItems(categorySummaryData);
+            transactionSummary.setLabelsVisible(true);
+            transactionTable.setItems(FXCollections.observableArrayList(yearlyTransactions));
             }
         });
+        category.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getCategory())   
+        );
+        amount.setCellValueFactory(cellData -> 
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getAmount())
+        );
+        amount.setCellFactory(column -> new TableCell<CategorySummary, BigDecimal>(){
+            @Override 
+            protected void updateItem(BigDecimal item, boolean empty){
+                super.updateItem(item, empty);
+
+                if (empty){
+                    setText(null);
+                } else {
+                    NumberFormat currencyFormatter = NumberFormat.getCurrencyInstance(Locale.US);
+                    setText(currencyFormatter.format(item));
+                }
+                
+            }
+        });
+        percentage.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getPercentage())
+        );
+        percentage.setCellFactory(column -> new TableCell<CategorySummary, Double>(){
+            @Override
+            protected void updateItem(Double item, boolean empty){
+                super.updateItem(item, empty);
+                if (empty){
+                    setText(null);
+                } 
+                else {
+                    setText(String.format("%.2f", item) + "%");
+                }
+            }
+        });
+        transactions.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getTransactionCount())
+        );
+        store.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getStore())
+        );
+        date.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getDate())
+        );
+        transactionAmount.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getAmount())
+        );
+        transactionAmount.setCellFactory(column -> new TableCell<Transaction, BigDecimal>(){
+            @Override 
+            protected void updateItem(BigDecimal item, boolean empty){
+                super.updateItem(item, empty);
+
+                if (empty){
+                    setText(null);
+                } else {
+                    NumberFormat currencyFormatter = NumberFormat.getCurrencyInstance(Locale.US);
+                    setText(currencyFormatter.format(item));
+                }
+            }
+        });
+        transactionCategory.setCellValueFactory(cellData -> 
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getCategory())
+        );
+        transactionCategory.setCellFactory(column -> 
+            new CategoryEditingCell(FXCollections.observableArrayList(buildTransactionCategoryOptions()))
+        );
+
+        transactionCategory.setOnEditCommit(event -> {
+            event.getRowValue().setCategory(event.getNewValue());
+            layout.setCenter(createYearToDateView(layout));
+        });
+        transactionNote.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getNotes())
+        );
+
+        tableArea.getChildren().addAll(dataTable, transactionTable);
+        tableArea.setSpacing(10);
+        tableArea.setAlignment(Pos.CENTER);
+        chartArea.getChildren().addAll(transactionSummary, tableArea);
+        chartArea.setSpacing(40);
+        chartArea.setAlignment(Pos.CENTER);
+        transactionSummary.setLegendVisible(false);
         if (!availableYears.isEmpty()){
             yearsForYearToDate.getSelectionModel().select(0);
         }
         yearToDateHeader.getChildren().addAll(yearInfo, yearlyTransactionCountLabel);
-        yearToDateLayout.getChildren().add(yearToDateHeader);
+        yearToDateLayout.getChildren().addAll(yearToDateHeader, chartArea);
+
+        yearToDateLayout.setStyle(
+            "-fx-border-color: gray; " +
+            "-fx-border-width: 2; " +
+            "-fx-border-radius: 5; " +
+            "-fx-padding: 10;"
+        );
 
         return yearToDateLayout;
     }
@@ -725,6 +894,9 @@ public class BudgetTracker extends Application {
         decemberView.setOnAction(event ->
             layout.setCenter(createMonthlyView(Month.DECEMBER, layout))
         );
+        yearToDate.setOnAction(event -> 
+            layout.setCenter(createYearToDateView(layout))
+        );
         transactionInputs.setOnAction(event ->
             layout.setCenter(transactionInputView())
         );
@@ -732,19 +904,17 @@ public class BudgetTracker extends Application {
             layout.setCenter(manageCategoriesView(layout))
         );
 
-        Category car = new Category("Car", null);
-        Category house = new Category("House", null);
-        Category gas = new Category("Gas", car);
-        Category maintenance = new Category("Maintenance", car);
-        Category mortgage = new Category("Mortgage", house);
-        Category utilities = new Category("Utilities", null);
-        categoriesList.addAll(car, house, gas, maintenance, mortgage, utilities);
+        BudgetDataManager budgetDataManager = new BudgetDataManager();
+        BudgetDataManager.LoadedBudgetData budgetData = budgetDataManager.loadBudgetData();
+        categoriesList.addAll(budgetData.categories());
+        transactionsList.addAll(budgetData.transactions());
 
-        transactionsList.add(new Transaction("Shell", LocalDate.of(2026, 1, 10), new BigDecimal(150), gas));
-        transactionsList.add(new Transaction("Auto Shop", LocalDate.of(2026, 1, 12), new BigDecimal(200), maintenance));
-        transactionsList.add(new Transaction("Mortgage Company", LocalDate.of(2026, 1, 5), new BigDecimal(1200), mortgage));
-        transactionsList.add(new Transaction("National Grid", LocalDate.of(2026, 1, 5), new BigDecimal(180), utilities));
         Scene scene = new Scene(layout);
+
+        window.setOnCloseRequest(event -> {
+            BudgetData budgetDataRecord = new BudgetData(categoriesList, transactionsList);
+            budgetDataManager.saveData(budgetDataRecord);
+        });
 
         window.setWidth(1400);
         window.setHeight(800);
