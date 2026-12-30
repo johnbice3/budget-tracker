@@ -125,7 +125,11 @@ public class BudgetTracker extends Application {
             }
         }
         ObservableList<CategorySummary> categorySummaryData = FXCollections.observableArrayList();
-        for (Category eachCategory: filterCategoriesForTransactions()){
+        List<Category> monthlyCategoriesFromTransactions = monthlyTransactions.stream()
+            .map(transaction -> transaction.getCategory())
+            .distinct()
+            .toList();
+        for (Category eachCategory: monthlyCategoriesFromTransactions){
             BigDecimal categoryAmount = transactionMap.get(eachCategory);
             long categoryTransactionCount = monthlyTransactions.stream()
                 .filter(transaction -> transaction.getCategory().equals(eachCategory))
@@ -500,6 +504,7 @@ public class BudgetTracker extends Application {
 
         VBox transactionTableBox = new VBox();
         transactionTableBox.getChildren().addAll(transactionTable, deleteButtonItems);
+        transactionTableBox.setSpacing(10);
         fullTransactionView.getChildren().addAll(inputLayout, transactionTableBox);
         fullTransactionView.setSpacing(225);
 

@@ -2,6 +2,7 @@
 plugins {
     id 'application'
     id 'org.openjfx.javafxplugin' version '0.1.0'
+    id 'org.beryx.runtime' version '2.0.1'
 }
 
 repositories {
@@ -17,6 +18,15 @@ dependencies {
     testImplementation libs.junit.jupiter
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+runtime {
+    modules = [
+        'java.sql',
+        'java.desktop',
+        'java.logging',
+        'java.xml',
+        'jdk.unsupported'
+    ]
+}
 
 // Apply a specific Java toolchain to ease working on different environments.
 java {
@@ -31,7 +41,8 @@ javafx {
 
 application {
     // Define the main class for the application.
-    mainClass = 'budgettracker.BudgetTracker'
+    mainClass = 'budgettracker.BudgetTrackerLauncher'
+    applicationName = 'Budget Tracker'
 }
 
 tasks.named('test') {

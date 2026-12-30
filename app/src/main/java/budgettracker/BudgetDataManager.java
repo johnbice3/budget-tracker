@@ -15,22 +15,30 @@ import java.util.HashMap;
 
 public class BudgetDataManager {
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final Path dataFile = Paths.get("budget-data.json");
+    private final String localAppData = System.getenv("LOCALAPPDATA");
+    private final Path appDataPath = Paths.get(localAppData);
+    private final Path resolvedAppDataPath = appDataPath.resolve("Budget Tracker");
+    private final Path dataFilePath = resolvedAppDataPath.resolve("budget-data.json");
 
     public BudgetDataManager() {
         objectMapper.registerModule(new JavaTimeModule());
+        try {
+            Files.createDirectories(dataFilePath.getParent());
+        } catch (IOException e){
+            System.err.println("Failed to create directory: " + e.getMessage());
+        }
     }
     public void saveData(BudgetData budgetData){
         try {
-            objectMapper.writeValue(dataFile.toFile(), budgetData);
+            objectMapper.writeValue(dataFilePath.toFile(), budgetData);
         } catch (IOException e){
             System.err.println("Failed to save budget data: " + e.getMessage());
         }
     }
     public BudgetData loadData(){
-        if (Files.exists(dataFile)){
+        if (Files.exists(dataFilePath)){
             try {
-                return objectMapper.readValue(dataFile.toFile(), BudgetData.class);
+                return objectMapper.readValue(dataFilePath.toFile(), BudgetData.class);
             } catch (IOException e) {
                 System.err.println("Failed to load budget data: " + e.getMessage());
             }
