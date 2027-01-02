@@ -7,50 +7,52 @@ import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.Month;
 import java.time.format.TextStyle;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.stream.Collectors;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import javafx.application.Application;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.chart.PieChart;
 import javafx.scene.control.Alert;
+import javafx.scene.control.Alert.AlertType;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
-import javafx.scene.control.Alert.AlertType;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.DatePicker;
-import javafx.scene.control.ListCell;
-import javafx.scene.control.ButtonType;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
-import javafx.geometry.Pos;
 
 public class BudgetTracker extends Application {
     private ObservableList<Transaction> transactionsList = FXCollections.observableArrayList();
     private ObservableList<Category> categoriesList = FXCollections.observableArrayList();
     private BudgetDataManager budgetDataManager = new BudgetDataManager();
+    private int selectedMonthlyYear = LocalDate.now().getYear();
 
     private VBox createMonthlyView(Month month, BorderPane layout){
 
         List<Transaction> monthlyTransactions = transactionsList.stream()
-            .filter(transaction -> transaction.getDate().getMonth() == month)
+            .filter(transaction -> transaction.getDate().getMonth() == month && transaction.getDate().getYear() == selectedMonthlyYear)
             .toList();
         int monthlyTransactionCount = monthlyTransactions.size();
         BigDecimal monthlySpend = monthlyTransactions.stream()
@@ -66,29 +68,51 @@ public class BudgetTracker extends Application {
         String stringMonthlySpend = currencyFormatter.format(monthlySpend);
         Label monthInfo = new Label(month.getDisplayName(TextStyle.FULL, Locale.US) + " - Total Spend: " + stringMonthlySpend);
         Label transactionCount = new Label("Transactions: " + monthlyTransactionCount);
+
+        ComboBox<Integer> yearsForMonthly = new ComboBox<>();
+        List<Integer> availableYears = yearsWithinTransactionRecords(transactionsList);
+        if (!availableYears.contains(LocalDate.now().getYear())){
+            availableYears.add(LocalDate.now().getYear());
+           
+        }
+        availableYears.sort(Integer::compareTo);
+        yearsForMonthly.getItems().addAll(availableYears);
+        yearsForMonthly.setValue(selectedMonthlyYear);
+        yearsForMonthly.getSelectionModel().selectedItemProperty().addListener(
+            (observable, oldYear, newYear) -> {
+                if (newYear != null){
+                    selectedMonthlyYear = newYear;
+                    layout.setCenter(createMonthlyView(month, layout));
+                }
+            }
+        );
+
         VBox chartArea = new VBox();
         HBox tableArea = new HBox();
         PieChart transactionSummary = new PieChart();
         TableView<CategorySummary> dataTable = new TableView<>();
         dataTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        dataTable.setPrefWidth(400);
+        dataTable.setPrefWidth(500);
         TableColumn<CategorySummary, String> category = new TableColumn<>("Category");
+        TableColumn<CategorySummary, String> parentCategoryColumn = new TableColumn<>("Parent Category");
         TableColumn<CategorySummary, BigDecimal> amount = new TableColumn<>("Amount");
         TableColumn<CategorySummary, Double> percentage = new TableColumn<>("Percentage");
         TableColumn<CategorySummary, Long> transactions = new TableColumn<>("Transactions");
 
         category.setStyle("-fx-alignment: CENTER;");
+        parentCategoryColumn.setStyle("-fx-alignment: CENTER;");
         amount.setStyle("-fx-alignment: CENTER;");
         percentage.setStyle("-fx-alignment: CENTER;");
         transactions.setStyle("-fx-alignment: CENTER;");
         category.setPrefWidth(110);
+        parentCategoryColumn.setPrefWidth(100);
         amount.setPrefWidth(90);
         percentage.setPrefWidth(90);
         transactions.setPrefWidth(110);
         monthInfo.setPadding(new Insets(10));
         transactionCount.setPadding(new Insets(10));
 
-        dataTable.getColumns().addAll(category, amount, percentage, transactions);
+        dataTable.getColumns().addAll(category, parentCategoryColumn, amount, percentage, transactions);
 
         TableView<Transaction> transactionTable = new TableView<>();
         transactionTable.setEditable(true);
@@ -115,13 +139,16 @@ public class BudgetTracker extends Application {
         transactionTable.getColumns().addAll(store, date, transactionAmount, transactionCategory, transactionNote);
         
         ObservableList<PieChart.Data> chartData = FXCollections.observableArrayList();
+        Map<PieChart.Data, Category> drillDownCategoryMap = new HashMap<>(); ///Maps chart slices to their corresponding parent categories for drill-down
         for (Map.Entry<Category, BigDecimal> entry: parentCategoryMap.entrySet()){
             if (entry.getValue().compareTo(BigDecimal.ZERO) > 0){
                 String entryPercentage = String.format("%.2f%%", entry.getValue().divide(monthlySpend, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100")).doubleValue());
                 String formattedAmount = currencyFormatter.format(entry.getValue());
                 String entryCategory = entry.getKey().getCategoryName();
                 String label = entryCategory + " - " + formattedAmount + " (" + entryPercentage + ")";
-                chartData.add(new PieChart.Data(label, entry.getValue().doubleValue()));
+                PieChart.Data data = new PieChart.Data(label, entry.getValue().doubleValue());
+                chartData.add(data);
+                drillDownCategoryMap.put(data, entry.getKey());
             }
         }
         ObservableList<CategorySummary> categorySummaryData = FXCollections.observableArrayList();
@@ -138,11 +165,20 @@ public class BudgetTracker extends Application {
             if (monthlySpend.compareTo(BigDecimal.ZERO) > 0) {
                 categoryPercentage = categoryAmount.divide(monthlySpend, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
             } 
-            categorySummaryData.add(new CategorySummary(eachCategory.getCategoryName(), categoryAmount, categoryPercentage.doubleValue(), categoryTransactionCount));
+            String parentCategoryName = "";
+            if (eachCategory.getParentCategory() == null){
+                parentCategoryName = " - ";
+            } else {
+                parentCategoryName = eachCategory.getParentCategory().getCategoryName();
+            }
+            categorySummaryData.add(new CategorySummary(eachCategory.getCategoryName(), parentCategoryName, categoryAmount, categoryPercentage.doubleValue(), categoryTransactionCount));
         }
 
         category.setCellValueFactory(cellData ->
             new ReadOnlyObjectWrapper<>(cellData.getValue().getCategory())   
+        );
+        parentCategoryColumn.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getParentCategory())
         );
         amount.setCellValueFactory(cellData -> 
             new ReadOnlyObjectWrapper<>(cellData.getValue().getAmount())
@@ -216,6 +252,41 @@ public class BudgetTracker extends Application {
             new ReadOnlyObjectWrapper<>(cellData.getValue().getNotes())
         );
 
+        Button revertChartButton = new Button("Back to Overview");
+        revertChartButton.setVisible(false);
+        revertChartButton.setOnAction(event -> {
+            transactionSummary.setData(chartData);
+            revertChartButton.setVisible(false);
+        });
+
+        for (PieChart.Data data: chartData){
+            data.nodeProperty().addListener((observable, oldNode, newNode) -> {
+                if (newNode != null){
+                    newNode.setOnMouseClicked(event -> {
+                        Category selectedParent = drillDownCategoryMap.get(data);
+                        List<Category> drillDownChildren = filterListBasedOnParent(selectedParent);
+                        if (!drillDownChildren.isEmpty()){
+                            ObservableList<PieChart.Data> childChartData = FXCollections.observableArrayList();
+                            BigDecimal parentCategoryAmount = parentCategoryMap.get(selectedParent);
+                            for (Category childCategory: drillDownChildren){
+                                BigDecimal childAmount = transactionMap.get(childCategory);
+                                if (childAmount.compareTo(BigDecimal.ZERO) > 0){
+                                    String childPercentage = String.format("%.2f%%", childAmount.divide(parentCategoryAmount, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100")).doubleValue());
+                                    String formattedChildAmount = currencyFormatter.format(childAmount);
+                                    String childCategoryName = childCategory.getCategoryName();
+                                    String label = childCategoryName + " - " + formattedChildAmount + " (" + childPercentage + ")";
+                                    PieChart.Data childChartDataItem = new PieChart.Data(label, childAmount.doubleValue());
+                                    childChartData.add(childChartDataItem);
+                                }
+                            }
+                            transactionSummary.setData(childChartData);
+                            revertChartButton.setVisible(true);
+                        }
+                    });
+                }
+            });
+        }
+        
         transactionSummary.setData(chartData);
         transactionSummary.setLabelsVisible(true);
         dataTable.setItems(categorySummaryData);
@@ -228,8 +299,8 @@ public class BudgetTracker extends Application {
         chartArea.setAlignment(Pos.CENTER);
         transactionSummary.setLegendVisible(false);
 
-        header.getChildren().addAll(monthInfo, transactionCount);
-        monthlyLayout.getChildren().addAll(header, chartArea);
+        header.getChildren().addAll(monthInfo, transactionCount, yearsForMonthly);
+        monthlyLayout.getChildren().addAll(header, revertChartButton, chartArea);
         monthlyLayout.setSpacing(10);
         header.setSpacing(5);
         monthlyLayout.setStyle(
@@ -514,6 +585,10 @@ public class BudgetTracker extends Application {
         List<Category> childCategories = 
         categoriesList.stream()
             .filter(child -> child.getParentCategory() != null && child.getParentCategory().equals(category))
+            .sorted(Comparator.comparing(
+                Category::getCategoryName,
+                String.CASE_INSENSITIVE_ORDER
+            ))
             .collect(Collectors.toList());
 
         return childCategories;
@@ -589,7 +664,22 @@ public class BudgetTracker extends Application {
             "-fx-font-weight: bold;"
         );
         VBox currentCategoriesBox = new VBox();
-        currentCategoriesBox.getChildren().add(currentCategories);
+        VBox currentCategoriesInnerBox = new VBox();
+        ScrollPane categoryScrollPane = new ScrollPane();
+        categoryScrollPane.setContent(currentCategoriesInnerBox);
+        categoryScrollPane.setFitToWidth(true);
+        categoryScrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        categoryScrollPane.setMaxHeight(300);
+        categoryScrollPane.setStyle(
+            "-fx-background-color: transparent; " +
+            "-fx-background: transparents; " +
+            "-fx-border-color: transparent; "
+        );
+
+        currentCategoriesBox.getChildren().addAll(
+            currentCategories,
+            categoryScrollPane
+        );
         categoryManager.getChildren().add(currentCategoriesBox);
         currentCategoriesBox.setStyle(
             "-fx-border-color: gray; " +
@@ -625,7 +715,7 @@ public class BudgetTracker extends Application {
             });
             fullCategoryBox.getChildren().addAll(categories, deleteCategoryButton, deleteErrorNotice);
             fullCategoryBox.setSpacing(10);
-            currentCategoriesBox.getChildren().add(fullCategoryBox);
+            currentCategoriesInnerBox.getChildren().add(fullCategoryBox);
             if (each.getParentCategory() != null){
                 categories.setText("    " + each.getCategoryName());
             } else {
@@ -710,6 +800,9 @@ public class BudgetTracker extends Application {
                 listOfParentCategories.add(each);
             }
         }
+        listOfParentCategories.sort(
+            Comparator.comparing(Category::getCategoryName, String.CASE_INSENSITIVE_ORDER)
+        );
         return listOfParentCategories;
     }
     private boolean categoryHasTransactions(Category category){
@@ -735,24 +828,29 @@ public class BudgetTracker extends Application {
         PieChart transactionSummary = new PieChart();
         TableView<CategorySummary> dataTable = new TableView<>();
         TableView<Transaction> transactionTable = new TableView<>();
+        Button revertChartButton = new Button("Back to Overview");
+        revertChartButton.setVisible(false);
 
         dataTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        dataTable.setPrefWidth(400);
+        dataTable.setPrefWidth(500);
         TableColumn<CategorySummary, String> category = new TableColumn<>("Category");
+        TableColumn<CategorySummary, String> parentCategoryColumn = new TableColumn<>("Parent Category");
         TableColumn<CategorySummary, BigDecimal> amount = new TableColumn<>("Amount");
         TableColumn<CategorySummary, Double> percentage = new TableColumn<>("Percentage");
         TableColumn<CategorySummary, Long> transactions = new TableColumn<>("Transactions");
 
         category.setStyle("-fx-alignment: CENTER;");
+        parentCategoryColumn.setStyle("-fx-alignment: CENTER;");
         amount.setStyle("-fx-alignment: CENTER;");
         percentage.setStyle("-fx-alignment: CENTER;");
         transactions.setStyle("-fx-alignment: CENTER;");
         category.setPrefWidth(110);
+        parentCategoryColumn.setPrefWidth(100);
         amount.setPrefWidth(90);
         percentage.setPrefWidth(90);
         transactions.setPrefWidth(110);
 
-        dataTable.getColumns().addAll(category, amount, percentage, transactions);
+        dataTable.getColumns().addAll(category, parentCategoryColumn, amount, percentage, transactions);
 
         transactionTable.setEditable(true);
         transactionTable.setPrefWidth(550);
@@ -793,17 +891,60 @@ public class BudgetTracker extends Application {
                 Map<Category, BigDecimal> parentCategoryMap = helperToMapParents(yearlyTransactions);
                 NumberFormat currencyFormatter = NumberFormat.getCurrencyInstance(Locale.US);
                 ObservableList<PieChart.Data> chartData = FXCollections.observableArrayList();
+                Map<PieChart.Data, Category> drillDownCategoryMap = new HashMap<>();
+
                 for (Map.Entry<Category, BigDecimal> entry: parentCategoryMap.entrySet()){
                     if (entry.getValue().compareTo(BigDecimal.ZERO) > 0){
                         String entryPercentage = String.format("%.2f%%", entry.getValue().divide(yearlySpend, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100")).doubleValue());
                         String formattedAmount = currencyFormatter.format(entry.getValue());
                         String entryCategory = entry.getKey().getCategoryName();
                         String label = entryCategory + " - " + formattedAmount + " (" + entryPercentage + ")";
-                        chartData.add(new PieChart.Data(label, entry.getValue().doubleValue()));
+                        PieChart.Data pieChartDataItem = new PieChart.Data(label, entry.getValue().doubleValue());
+                        chartData.add(pieChartDataItem);
+                        drillDownCategoryMap.put(pieChartDataItem, entry.getKey());
                     }
                 }
+
+                revertChartButton.setOnAction(event -> {
+                    transactionSummary.setData(chartData);
+                    revertChartButton.setVisible(false);
+                });
+
+                for (PieChart.Data data: chartData){
+                    data.nodeProperty().addListener((annualObservable, oldNode, newNode) -> {
+                        if (newNode != null){
+                            newNode.setOnMouseClicked(event -> {
+                                Category selectedParent = drillDownCategoryMap.get(data);
+                                List<Category> drillDownChildren = filterListBasedOnParent(selectedParent);
+                                if (!drillDownChildren.isEmpty()){
+                                    ObservableList<PieChart.Data> childChartData = FXCollections.observableArrayList();
+                                    BigDecimal parentCategoryAmount = parentCategoryMap.get(selectedParent);
+                                    for (Category childCategory: drillDownChildren){
+                                        BigDecimal childAmount = transactionMap.get(childCategory);
+                                        if (childAmount.compareTo(BigDecimal.ZERO) > 0){
+                                            String childPercentage = String.format("%.2f%%", childAmount.divide(parentCategoryAmount, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100")).doubleValue());
+                                            String formattedChildAmount = currencyFormatter.format(childAmount);
+                                            String childCategoryName = childCategory.getCategoryName();
+                                            String label = childCategoryName + " - " + formattedChildAmount + " (" + childPercentage + ")";
+                                            PieChart.Data childChartDataItem = new PieChart.Data(label, childAmount.doubleValue());
+                                            childChartData.add(childChartDataItem);
+                                        }
+                                    }
+                                    transactionSummary.setData(childChartData);
+                                    revertChartButton.setVisible(true);
+                                }
+                            });
+                        }
+                    });
+                }
+
                 ObservableList<CategorySummary> categorySummaryData = FXCollections.observableArrayList();
-                for (Category eachCategory: filterCategoriesForTransactions()){
+                List<Category> categoriesForYTDTable = yearlyTransactions.stream()
+                    .map(transaction -> transaction.getCategory())
+                    .distinct()
+                    .toList();
+
+                for (Category eachCategory: categoriesForYTDTable){
                     BigDecimal categoryAmount = transactionMap.get(eachCategory);
                     long categoryTransactionCount = yearlyTransactions.stream()
                         .filter(transaction -> transaction.getCategory().equals(eachCategory))
@@ -812,9 +953,14 @@ public class BudgetTracker extends Application {
                     if (yearlySpend.compareTo(BigDecimal.ZERO) > 0) {
                         categoryPercentage = categoryAmount.divide(yearlySpend, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
                     } 
-                    categorySummaryData.add(new CategorySummary(eachCategory.getCategoryName(), categoryAmount, categoryPercentage.doubleValue(), categoryTransactionCount));
+                    String parentCategoryName = " - ";
+                    if(eachCategory.getParentCategory() != null){
+                        parentCategoryName = eachCategory.getParentCategory().getCategoryName();
+                    }
+                    categorySummaryData.add(new CategorySummary(eachCategory.getCategoryName(), parentCategoryName, categoryAmount, categoryPercentage.doubleValue(), categoryTransactionCount));
                 }
-                
+
+            revertChartButton.setVisible(false);
             transactionSummary.setData(chartData);
             dataTable.setItems(categorySummaryData);
             transactionSummary.setLabelsVisible(true);
@@ -823,6 +969,9 @@ public class BudgetTracker extends Application {
         });
         category.setCellValueFactory(cellData ->
             new ReadOnlyObjectWrapper<>(cellData.getValue().getCategory())   
+        );
+        parentCategoryColumn.setCellValueFactory(cellData ->
+            new ReadOnlyObjectWrapper<>(cellData.getValue().getParentCategory())
         );
         amount.setCellValueFactory(cellData -> 
             new ReadOnlyObjectWrapper<>(cellData.getValue().getAmount())
@@ -906,7 +1055,7 @@ public class BudgetTracker extends Application {
         if (!availableYears.isEmpty()){
             yearsForYearToDate.getSelectionModel().select(0);
         }
-        yearToDateHeader.getChildren().addAll(yearInfo, yearlyTransactionCountLabel);
+        yearToDateHeader.getChildren().addAll(yearInfo, yearlyTransactionCountLabel, revertChartButton);
         yearToDateLayout.getChildren().addAll(yearToDateHeader, chartArea);
 
         yearToDateLayout.setStyle(
